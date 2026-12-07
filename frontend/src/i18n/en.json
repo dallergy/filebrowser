@@ -294,10 +294,12 @@
     "myFiles": "My files",
     "newFile": "New file",
     "newFolder": "New folder",
+    "pinFolder": "Pin folder",
     "preview": "Preview",
     "settings": "Settings",
     "signup": "Signup",
-    "siteSettings": "Site Settings"
+    "siteSettings": "Site Settings",
+    "unpinFolder": "Unpin folder"
   },
   "success": {
     "linkCopied": "Link copied!"

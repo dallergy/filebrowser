@@ -21,6 +21,38 @@
         <span>{{ $t("sidebar.myFiles") }}</span>
       </button>
 
+      <button
+        v-for="pin in pins"
+        :key="pin.path"
+        class="action"
+        :class="{ active: currentFolder === pin.path }"
+        @click="openPin(pin)"
+        :aria-label="pin.name"
+        :title="pin.path.slice('/files'.length)"
+      >
+        <i class="material-icons">folder_special</i>
+        <span>{{ pin.name }}</span>
+      </button>
+
+      <button
+        v-if="canPinCurrent"
+        class="action"
+        @click="togglePinCurrent"
+        :aria-label="
+          currentPinned ? $t('sidebar.unpinFolder') : $t('sidebar.pinFolder')
+        "
+        :title="
+          currentPinned ? $t('sidebar.unpinFolder') : $t('sidebar.pinFolder')
+        "
+      >
+        <i class="material-icons">{{
+          currentPinned ? "bookmark_remove" : "bookmark_add"
+        }}</i>
+        <span>{{
+          currentPinned ? $t("sidebar.unpinFolder") : $t("sidebar.pinFolder")
+        }}</span>
+      </button>
+
       <div v-if="user.perm.create">
         <button
           @click="showHover('newDir')"
@@ -145,6 +177,13 @@ import {
 } from "@/utils/constants";
 import { files as api } from "@/api";
 import ProgressBar from "@/components/ProgressBar.vue";
+import {
+  isPinned,
+  loadPins,
+  normalizePinPath,
+  savePins,
+  togglePin,
+} from "@/utils/pins";
 import prettyBytes from "pretty-bytes";
 
 const USAGE_DEFAULT = { used: "0 B", total: "0 B", usedPercentage: 0 };
@@ -158,13 +197,25 @@ export default {
   components: {
     ProgressBar,
   },
+  data() {
+    return { pins: [] };
+  },
   inject: ["$showError"],
   computed: {
     ...mapState(useAuthStore, ["user", "isLoggedIn"]),
-    ...mapState(useFileStore, ["isFiles", "reload"]),
+    ...mapState(useFileStore, ["isFiles", "isListing", "reload"]),
     ...mapState(useLayoutStore, ["currentPromptName"]),
     active() {
       return this.currentPromptName === "sidebar";
+    },
+    currentFolder() {
+      return normalizePinPath(this.$route.path);
+    },
+    canPinCurrent() {
+      return this.isListing && this.currentFolder !== null;
+    },
+    currentPinned() {
+      return isPinned(this.pins, this.$route.path);
     },
     signup: () => signup,
     hideLoginButton: () => hideLoginButton,
@@ -199,6 +250,19 @@ export default {
         return Object.assign(this.usage, usageStats);
       }
     },
+    loadPins() {
+      this.pins = this.user
+        ? loadPins(window.localStorage, this.user.username)
+        : [];
+    },
+    togglePinCurrent() {
+      this.pins = togglePin(this.pins, this.$route.path);
+      savePins(window.localStorage, this.user.username, this.pins);
+    },
+    openPin(pin) {
+      this.$router.push({ path: pin.path });
+      this.closeHovers();
+    },
     toRoot() {
       this.$router.push({ path: "/files" });
       this.closeHovers();
@@ -217,6 +281,12 @@ export default {
     logout: auth.logout,
   },
   watch: {
+    "user.username": {
+      handler() {
+        this.loadPins();
+      },
+      immediate: true,
+    },
     $route: {
       handler(to) {
         if (to.path.includes("/files")) {
