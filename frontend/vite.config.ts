@@ -14,7 +14,13 @@ const plugins = [
     // defaults already drop IE support
     targets: ["defaults"],
   }),
-  compression({ include: /\.js$/, deleteOriginalAssets: false }),
+  // http/static.go serves the .br copy of a script when the client accepts
+  // Brotli and falls back to the .gz copy otherwise.
+  compression({
+    include: /\.js$/,
+    algorithms: ["gzip", "brotliCompress"],
+    deleteOriginalAssets: false,
+  }),
 ];
 
 const resolve = {
