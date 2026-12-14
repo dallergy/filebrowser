@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/filebrowser/filebrowser/v2/auth"
@@ -148,13 +149,32 @@ func getStaticHandlers(store *storage.Storage, server *settings.Server, assetsFs
 			return 0, nil
 		}
 
+		// The response depends on Accept-Encoding, so caches must key on it.
+		w.Header().Add("Vary", "Accept-Encoding")
+		acceptEncoding := r.Header.Get("Accept-Encoding")
+
+		// The build ships Brotli and gzip copies of every script. Brotli is
+		// about 20% smaller, so prefer it when the client accepts it; builds
+		// without .br files fall through to gzip.
+		if acceptsEncoding(acceptEncoding, "br") {
+			if br, err := assetsFs.Open(r.URL.Path + ".br"); err == nil {
+				defer br.Close()
+				w.Header().Set("Content-Encoding", "br")
+				w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+
+				if _, err := io.Copy(w, br); err != nil {
+					return http.StatusInternalServerError, err
+				}
+				return 0, nil
+			}
+		}
+
 		f, err := assetsFs.Open(r.URL.Path + ".gz")
 		if err != nil {
 			return http.StatusNotFound, err
 		}
 		defer f.Close()
 
-		acceptEncoding := r.Header.Get("Accept-Encoding")
 		if strings.Contains(acceptEncoding, "gzip") {
 			w.Header().Set("Content-Encoding", "gzip")
 			w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
@@ -180,4 +200,25 @@ func getStaticHandlers(store *storage.Storage, server *settings.Server, assetsFs
 	}, "/static/", store, server)
 
 	return index, static
+}
+
+// acceptsEncoding reports whether an Accept-Encoding header value lists the
+// given content coding without disabling it with q=0.
+func acceptsEncoding(header, coding string) bool {
+	for _, part := range strings.Split(header, ",") {
+		name, params, _ := strings.Cut(part, ";")
+		if !strings.EqualFold(strings.TrimSpace(name), coding) {
+			continue
+		}
+		for _, param := range strings.Split(params, ";") {
+			key, value, _ := strings.Cut(param, "=")
+			if strings.EqualFold(strings.TrimSpace(key), "q") {
+				if q, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil && q == 0 {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return false
 }

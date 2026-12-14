@@ -17,6 +17,13 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run for the commit it replaces.
+# Every other run (master, tags, manual releases) gets a group of its own,
+# so it is never cancelled or held back.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint-frontend:
     name: Lint Frontend
