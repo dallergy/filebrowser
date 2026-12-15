@@ -18,6 +18,14 @@
 
       <template #actions>
         <action
+          v-if="canSlideshow"
+          :icon="slideshow ? 'pause' : 'slideshow'"
+          :label="
+            slideshow ? t('buttons.stopSlideshow') : t('buttons.slideshow')
+          "
+          @action="toggleSlideshow"
+        />
+        <action
           :disabled="layoutStore.loading"
           v-if="authStore.user?.perm.rename"
           icon="mode_edit"
@@ -199,6 +207,7 @@ import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { Rendition } from "epubjs";
 import { getTheme } from "@/utils/theme";
+import { SLIDE_SECONDS, nextSlide, slideshowImages } from "@/utils/slideshow";
 import { useI18n } from "vue-i18n";
 
 // CSV file size limit for preview (5MB)
@@ -264,6 +273,8 @@ const previousRaw = ref<string>("");
 const nextRaw = ref<string>("");
 const csvContent = ref<ArrayBuffer | string>("");
 const csvError = ref<string>("");
+const slideshow = ref<boolean>(false);
+let slideTimer: number | null = null;
 
 const player = ref<HTMLVideoElement | HTMLAudioElement | null>(null);
 
@@ -325,6 +336,40 @@ const subtitles = computed(() => {
   return [];
 });
 
+const canSlideshow = computed(
+  () =>
+    fileStore.req?.type === "image" && slideshowImages(listing.value).length > 1
+);
+
+const stopSlideTimer = () => {
+  if (slideTimer !== null) {
+    clearTimeout(slideTimer);
+    slideTimer = null;
+  }
+};
+
+const toggleSlideshow = () => {
+  slideshow.value = !slideshow.value && canSlideshow.value;
+};
+
+// Each new image restarts the timer, so manual prev/next keeps the rhythm.
+watch(
+  () => [slideshow.value, fileStore.req?.path, layoutStore.loading],
+  () => {
+    stopSlideTimer();
+    if (!slideshow.value || layoutStore.loading) return;
+    if (fileStore.req?.type !== "image") {
+      slideshow.value = false;
+      return;
+    }
+    slideTimer = window.setTimeout(() => {
+      const target = nextSlide(listing.value, name.value);
+      if (target) router.replace({ path: target });
+      else slideshow.value = false;
+    }, SLIDE_SECONDS * 1000);
+  }
+);
+
 const videoOptions = computed(() => {
   return { autoplay: autoPlay.value };
 });
@@ -341,7 +386,10 @@ onMounted(async () => {
   updatePreview();
 });
 
-onBeforeUnmount(() => window.removeEventListener("keydown", key));
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", key);
+  stopSlideTimer();
+});
 
 // Specify methods
 const deleteFile = () => {
@@ -400,6 +448,10 @@ const key = (event: KeyboardEvent) => {
   } else if (event.which === 27) {
     // esc
     close();
+  } else if (event.key === " " && canSlideshow.value) {
+    // space: start or stop the slideshow
+    event.preventDefault();
+    toggleSlideshow();
   }
 };
 const updatePreview = async () => {
